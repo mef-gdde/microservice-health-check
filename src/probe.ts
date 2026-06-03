@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+import { config } from "dotenv";
 import { ClientProxyFactory, Transport } from "@nestjs/microservices";
 import { firstValueFrom, timeout } from "rxjs";
+
+config();
 
 const host = process.env.HEALTH_CHECK_HOST || "127.0.0.1";
 const port = Number(process.env.PORT || 3006);

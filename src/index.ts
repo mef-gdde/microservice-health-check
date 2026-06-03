@@ -1,10 +1,12 @@
 import {
   Controller,
   DynamicModule,
+  Get,
   Inject,
   Injectable,
   Module,
   OnModuleInit,
+  Res,
 } from "@nestjs/common";
 import { MessagePattern } from "@nestjs/microservices";
 import { DataSource } from "typeorm";
@@ -23,6 +25,10 @@ export interface HealthCheckResponse {
     service: "up";
     database: "up" | "down";
   };
+}
+
+interface HttpResponse {
+  status: (statusCode: number) => unknown;
 }
 
 const MICRO_SERVICE_HEALTH_OPTIONS = Symbol("MICRO_SERVICE_HEALTH_OPTIONS");
@@ -49,6 +55,18 @@ class MicroserviceHealthService implements OnModuleInit {
 
   onModuleInit() {
     this.watchPostgresPoolErrors();
+  }
+
+  live(): HealthCheckResponse {
+    return {
+      status: "ok",
+      service: this.options.serviceName,
+      message: "Service process is healthy",
+      checks: {
+        service: "up",
+        database: "up",
+      },
+    };
   }
 
   async check(): Promise<HealthCheckResponse> {
@@ -120,6 +138,22 @@ class MicroserviceHealthService implements OnModuleInit {
 class MicroserviceHealthController {
   constructor(private readonly healthService: MicroserviceHealthService) {}
 
+  @Get("health/live")
+  live() {
+    return this.healthService.live();
+  }
+
+  @Get("health/ready")
+  async ready(@Res({ passthrough: true }) response: HttpResponse) {
+    const health = await this.healthService.check();
+
+    if (health.status !== "ok") {
+      response.status(503);
+    }
+
+    return health;
+  }
+
   @MessagePattern("health.check")
   check() {
     return this.healthService.check();
@@ -142,3 +176,5 @@ export class MicroserviceHealthModule {
     };
   }
 }
+
+export const ServiceHealthModule = MicroserviceHealthModule;

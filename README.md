@@ -1,8 +1,14 @@
 # @caminv/nestjs-microservice-health
 
-NestJS TCP microservice health module and Kubernetes exec probe for services that use TypeORM/PostgreSQL.
+NestJS health module for both HTTP services and TCP microservices that use TypeORM/PostgreSQL.
 
-The package exposes a `health.check` TCP message handler inside the running NestJS microservice. The Kubernetes probe script calls that message handler, so health is checked through the same application process and the same TypeORM `DataSource` used by the service.
+The package registers:
+
+- HTTP endpoints: `GET /health/live` and `GET /health/ready`
+- TCP message handler: `health.check`
+- Kubernetes TCP exec probe script for microservice-only apps
+
+Health checks run inside the same NestJS process and use the same injected TypeORM `DataSource` as the application.
 
 ## Install
 
@@ -49,9 +55,43 @@ import { MicroserviceHealthModule } from "@caminv/nestjs-microservice-health";
 export class AppModule {}
 ```
 
-## Kubernetes Probe
+You can also import the alias if the app is HTTP-only:
 
-Use an `exec` probe to call the package probe script. The script sends a TCP `health.check` message to the running service.
+```ts
+import { ServiceHealthModule } from "@caminv/nestjs-microservice-health";
+```
+
+## HTTP Services
+
+For normal Nest HTTP apps, Kubernetes can call the HTTP endpoints directly.
+
+```yaml
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: 3000
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 2
+  failureThreshold: 3
+
+livenessProbe:
+  httpGet:
+    path: /health/ready
+    port: 3000
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 2
+  failureThreshold: 3
+```
+
+`/health/ready` returns HTTP `503` when the database check fails.
+
+If you want liveness to check only the process and not the database, use `/health/live` for `livenessProbe`.
+
+## TCP Microservices
+
+For Nest TCP microservices, Kubernetes cannot send a Nest `MessagePattern` directly. Use the package probe script with an `exec` probe.
 
 ```yaml
 readinessProbe:
@@ -75,6 +115,8 @@ livenessProbe:
   failureThreshold: 3
 ```
 
+The probe script sends TCP message `health.check` to the running service.
+
 ## Environment Variables
 
 | Name | Default | Description |
@@ -82,7 +124,9 @@ livenessProbe:
 | `PORT` | `3006` | TCP microservice port used by the probe. |
 | `HEALTH_CHECK_HOST` | `127.0.0.1` | Host used by the probe inside the pod. |
 | `HEALTH_CHECK_TIMEOUT_MS` | `2000` | Timeout for the TCP health message. |
-| `HEALTH_UNHEALTHY_AFTER_POOL_ERROR_MS` | `60000` | How long `health.check` stays unhealthy after PostgreSQL pool emits `Connection terminated`. |
+| `HEALTH_UNHEALTHY_AFTER_POOL_ERROR_MS` | `60000` | How long health stays unhealthy after PostgreSQL pool emits `Connection terminated`. |
+
+The TCP probe calls `dotenv.config()` for local development. Existing Kubernetes environment variables are not overridden by `.env`.
 
 ## Docker Note
 
