@@ -33,7 +33,7 @@ interface HttpResponse {
 
 const MICRO_SERVICE_HEALTH_OPTIONS = Symbol("MICRO_SERVICE_HEALTH_OPTIONS");
 const defaultDatabaseTimeoutMs = 2000;
-const defaultUnhealthyAfterPoolErrorMs = 60000;
+const defaultUnhealthyAfterPoolErrorMs = 5000;
 
 const withTimeout = <T>(promise: Promise<T>, timeoutMs: number) =>
   Promise.race([
@@ -70,8 +70,10 @@ class MicroserviceHealthService implements OnModuleInit {
   }
 
   async check(): Promise<HealthCheckResponse> {
-    const databaseIsUp =
-      Date.now() < this.unhealthyUntil ? false : await this.checkDatabase();
+    const databaseIsUp = await this.checkDatabase();
+    if (databaseIsUp) {
+      this.unhealthyUntil = 0;
+    }
 
     return {
       status: databaseIsUp ? "ok" : "error",
@@ -113,14 +115,24 @@ class MicroserviceHealthService implements OnModuleInit {
     const pools = [driver.master, ...(driver.slaves ?? [])].filter(Boolean);
 
     for (const pool of pools) {
-      pool?.on?.("error", (error: Error) => {
+      pool?.on?.("error", async (error: Error) => {
         const message = error.message || "";
 
+        // Disarm false-positive pod blackouts:
+        // Routine idle connection reap by PgBouncer or HAProxy
         if (
           message.includes("Connection terminated") ||
           message.includes("Connection terminated unexpectedly")
         ) {
+          return; // Discard harmless idle socket reap; do NOT trigger an outage
+        }
+
+        // Actively test connectivity with a lightweight probe instead of blindly locking the pod out
+        const isUp = await this.checkDatabase();
+        if (!isUp) {
           this.markUnhealthy();
+        } else {
+          this.unhealthyUntil = 0;
         }
       });
     }
