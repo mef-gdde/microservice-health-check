@@ -35,17 +35,24 @@ const MICRO_SERVICE_HEALTH_OPTIONS = Symbol("MICRO_SERVICE_HEALTH_OPTIONS");
 const defaultDatabaseTimeoutMs = 2000;
 const defaultUnhealthyAfterPoolErrorMs = 60000;
 
-const withTimeout = <T>(promise: Promise<T>, timeoutMs: number) =>
-  Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error("Health check timeout")), timeoutMs);
-    }),
-  ]);
+const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Health check timeout")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 @Injectable()
 class MicroserviceHealthService implements OnModuleInit {
   private unhealthyUntil = 0;
+  private poolErrorProbe?: Promise<void>;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -120,8 +127,21 @@ class MicroserviceHealthService implements OnModuleInit {
           message.includes("Connection terminated") ||
           message.includes("Connection terminated unexpectedly")
         ) {
-          this.markUnhealthy();
+          return; // PgBouncer/HAProxy idle socket reaping is not an outage.
         }
+
+        // A pool error can affect an idle client while new queries still work.
+        // Catch inside checkDatabase so the event listener never rejects.
+        if (this.poolErrorProbe) return;
+        this.poolErrorProbe = this.checkDatabase().then((healthy) => {
+          if (healthy) {
+            this.unhealthyUntil = 0;
+          } else {
+            this.markUnhealthy();
+          }
+        }).finally(() => {
+          this.poolErrorProbe = undefined;
+        });
       });
     }
   }
