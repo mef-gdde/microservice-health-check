@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { rpcClientTlsOptions } from "./rpc-tls";
 import { config } from "dotenv";
 import { ClientProxyFactory, Transport } from "@nestjs/microservices";
 import { firstValueFrom, timeout } from "rxjs";
@@ -13,6 +14,7 @@ async function main() {
   const client = ClientProxyFactory.create({
     transport: Transport.TCP,
     options: {
+      tlsOptions: rpcClientTlsOptions(process.env.HEALTH_CHECK_TLS_SERVER_NAME || host),
       host,
       port,
     },
