@@ -1,3 +1,6 @@
 node_modules
 dist
 .DS_Store
+
+# Local RPC TLS keys and certificates
+.local/tcp-tls/

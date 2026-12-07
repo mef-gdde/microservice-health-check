@@ -12,7 +12,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "test:tls": "npm run build && RPC_TLS_TEST_HELPER=dist/rpc-tls.js node tests/rpc-tls.test.cjs"
   },
   "license": "UNLICENSED",
   "dependencies": {
